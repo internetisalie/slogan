@@ -30,8 +30,7 @@ logger := log.StandardLogger()
 // 2. Create a new named logger with default handlers (console + remote)
 logger = log.NewLogger("my-service")
 
-// 3. Create a logger automatically named after the current package.
-// Recommended for most application logic.
+// 3. Create a view of slog.Default, automatically named after the current package.
 logger = log.NewPackageLogger()
 ```
 
@@ -66,7 +65,7 @@ ctx = log.ContextWithOperation(ctx, "ProcessOrder")
 // 2. Retrieve operation from context if needed
 op := log.OperationFromContext(ctx) // returns "ProcessOrder"
 
-// 3. Log using the context (operation is automatically included)
+// 3. Log through a package logger after ConfigureRoot (or with NewContextAttrsHandler).
 logger.InfoContext(ctx, "order received")
 // Output: level=INFO msg="order received" operation=ProcessOrder
 ```
@@ -95,10 +94,17 @@ A command whose stdout carries its output points every logger at stderr once, at
 log.ConfigureRoot(os.Stderr)
 ```
 
-Every logger built without `WithWriter` follows the root destination, including loggers created
-before the call. The destination is `os.Stdout` until `ConfigureRoot` is called. `ConfigureRoot`
-also makes `slog.Default()` write there, at `slog.LevelInfo`, and routes the standard library's
-`log` package there; setting `slog.Default()` back later does not undo that routing.
+Package loggers follow `slog.Default()`, even when they were created before it was installed
+or replaced. Records emitted before configuration go to slog's stock default (normally stderr)
+and are not replayed. Do not pass a package logger or a handler that forwards to one to
+`slog.SetDefault`. The package logger refuses direct cycles and cycles through wrappers that
+forward the context, reporting the refusal to stderr when `Enabled` detects it.
+
+`ConfigureRoot` installs name-based filtering (INFO for unnamed loggers), context attributes,
+and error enrichment, followed by the selected console format and any registered remote sink.
+It also routes the standard library's `log` package to the same chain. `NewLogger` and
+`NewLoggerWithOpts` retain their own handlers: their console destination is stdout before
+`ConfigureRoot`, follows the configured root thereafter, and stays fixed when `WithWriter` is used.
 
 ### Dynamic Level Management
 
@@ -111,6 +117,27 @@ log.SetAllLoggerLevels(slog.LevelWarn)
 // Override a specific logger back to DEBUG
 log.SetLoggerLevel("my-app", slog.LevelDebug)
 ```
+
+A consumer installing its own default can opt into slogan's filtering and context attributes:
+
+```go
+var overrides log.LevelOverrides
+if err := overrides.SetRules(log.LevelRule{
+    Expression: `has(attrs.request_id) && attrs.request_id == "req-123"`,
+    Level: slog.LevelDebug,
+    ExpiresAt: time.Now().Add(time.Minute),
+}); err != nil {
+    return err
+}
+sink := slog.NewJSONHandler(os.Stderr, nil)
+handler := overrides.Wrap(log.NewLoggerLevelHandler(log.NewContextAttrsHandler(sink)))
+slog.SetDefault(slog.New(handler))
+```
+
+The first matching, unexpired rule supplies the threshold. If no rule matches,
+`NewLoggerLevelHandler` uses the bound package name; call `SetLoggerLevel` to change its
+threshold. You can omit any of these middleware. The CEL expression sees only context
+attributes, not the bound or per-record attributes.
 
 ## Structured Logging
 
@@ -258,7 +285,8 @@ errStr := log.ErrorString("operation failed", cause)
 
 ### Propagating Log Attributes Through Call Chains
 
-Beyond operation tracking, attach arbitrary log attributes to context for automatic inclusion in all logs:
+Beyond operation tracking, attach arbitrary log attributes to context for inclusion by
+`NewContextAttrsHandler` (already installed on the `ConfigureRoot` chain):
 
 ```go
 // Add multiple attributes to context

@@ -10,7 +10,7 @@ type contextKey string
 const contextKeyLogAttrs = contextKey("LogAttrs")
 
 // ContextWithOperation returns a new context with an operation identifier attached.
-// This identifier is automatically included in all log records created from the context,
+// NewContextAttrsHandler includes this identifier in records created from the context,
 // allowing logs from different operations to be correlated. Typically used for request IDs,
 // transaction IDs, or other operation-scoping values.
 func ContextWithOperation(ctx context.Context, op string) context.Context {
@@ -29,7 +29,7 @@ func OperationFromContext(ctx context.Context) string {
 }
 
 // ContextWithLogAttrs returns a new context with log attributes attached.
-// These attributes are automatically included in all log records created from the context.
+// NewContextAttrsHandler copies these attributes to records created from the context.
 // If the context already has attributes, the new attributes are merged (with new ones taking precedence).
 // Use this to propagate request-scoped attributes like user ID, tenant ID, or correlation IDs through a call chain.
 func ContextWithLogAttrs(ctx context.Context, attrs ...slog.Attr) context.Context {
