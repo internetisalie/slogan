@@ -4,10 +4,13 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
+
+	slogmulti "github.com/samber/slog-multi"
 )
 
 // rootDestination is one configured root destination. A nil writer means os.Stdout,
@@ -36,10 +39,10 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // ConfigureRoot sets the process's root destination to w and makes the root slog logger
 // (slog.Default) write to it. A nil w means os.Stdout; it is not an error and not a reset.
 //
-// Call it once, at the start of a command, before configuration loads. Every logger built
-// without WithWriter follows the root destination, those created before the call included,
-// so no logger is rebuilt. The destination is os.Stdout until ConfigureRoot is called.
-// A logger built with WithWriter keeps its explicit writer.
+// Call it at the start of a command, before configuration loads, unless the command
+// installs its own default. Package loggers follow the default. NewLogger and
+// NewLoggerWithOpts follow the root destination (initially os.Stdout), unless
+// built with WithWriter. Records already emitted are not replayed.
 //
 // Writes to the root destination are serialised, across every logger that follows it and
 // the slog default logger, so w need not be safe for concurrent use. A nil w and an
@@ -48,8 +51,9 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 //
 // ConfigureRoot builds no package logger and rebuilds none. An invalid LOG_FORMAT is reported
 // once, through slogan's own logger (StandardLogger). It replaces the slog default logger, which
-// also routes the standard library's log package to w. The default logger is at slog.LevelInfo,
-// the level slog's own default filters at; the level of a package logger is its own leveler's.
+// also routes the standard library's log package to w. The installed chain applies
+// per-name levels (INFO for unnamed loggers), context attributes and error enrichment,
+// then fans out to the console and any registered remote handler.
 func ConfigureRoot(w io.Writer) {
 	if _, isFile := w.(*os.File); w != nil && !isFile {
 		w = &lockedWriter{writer: w}
@@ -57,10 +61,13 @@ func ConfigureRoot(w io.Writer) {
 	rootDest.Store(&rootDestination{writer: w})
 
 	ho := slog.HandlerOptions{
-		Level:       slog.LevelInfo,
+		// The outer level handler admits the record; do not filter again at the console.
+		Level:       slog.Level(math.MinInt),
 		ReplaceAttr: NewTimestampAttrReplacer(nil, FormatTimestampMicro).ReplaceAttr,
 	}
-	slog.SetDefault(slog.New(NewConsoleHandler(&ho, w, "")))
+	sinks := slogmulti.Fanout(NewConsoleHandler(&ho, w, ""), NewRemoteHandler())
+	enrichment := slogmulti.Pipe(NewErrorAttrsMiddleware()).Handler(sinks)
+	slog.SetDefault(slog.New(NewLoggerLevelHandler(NewContextAttrsHandler(enrichment))))
 }
 
 // handlerOp is one WithAttrs or WithGroup call applied to a rootConsoleHandler: either

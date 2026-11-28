@@ -45,3 +45,27 @@ func logAttrsFromContext(ctx context.Context) []slog.Attr {
 	v, _ := ctx.Value(contextKeyLogAttrs).([]slog.Attr)
 	return v
 }
+
+// NewContextAttrsHandler appends ContextWithLogAttrs attributes to each record
+// before passing it to next. It does not change filtering.
+func NewContextAttrsHandler(next slog.Handler) slog.Handler {
+	return &contextAttrsHandler{Handler: next}
+}
+
+type contextAttrsHandler struct{ slog.Handler }
+
+func (h *contextAttrsHandler) Handle(ctx context.Context, r slog.Record) error {
+	if attrs := logAttrsFromContext(ctx); len(attrs) != 0 {
+		r = r.Clone()
+		r.AddAttrs(attrs...)
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+func (h *contextAttrsHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return NewContextAttrsHandler(h.Handler.WithAttrs(attrs))
+}
+
+func (h *contextAttrsHandler) WithGroup(name string) slog.Handler {
+	return NewContextAttrsHandler(h.Handler.WithGroup(name))
+}

@@ -23,9 +23,9 @@ const (
 )
 
 var (
-	loggerLevels        = make(map[string]*slog.LevelVar)
-	loggerLevelsLock    sync.Mutex
-	defaultLoggerLevel  slog.Level = LevelInfo
+	loggerLevels       = make(map[string]*slog.LevelVar)
+	loggerLevelsLock   sync.Mutex
+	defaultLoggerLevel slog.Level = LevelInfo
 )
 
 // SetAllLoggerLevels sets the log level for all currently registered loggers
@@ -64,6 +64,55 @@ func GetLoggerLeveler(name string) *slog.LevelVar {
 	}
 
 	return existingLevel
+}
+
+// NewLoggerLevelHandler filters at the level of the first nonempty string bound
+// under LoggerKey by WithAttrs before a group opens. Without a name, it filters
+// at INFO. It owns Enabled; next receives admitted records through Handle.
+// Wrap the result with LevelOverrides.Wrap to consult CEL rules before names.
+func NewLoggerLevelHandler(next slog.Handler) slog.Handler {
+	return &loggerLevelHandler{Handler: next}
+}
+
+type loggerLevelHandler struct {
+	slog.Handler
+	level   *slog.LevelVar
+	grouped bool
+}
+
+func (h *loggerLevelHandler) Enabled(_ context.Context, level slog.Level) bool {
+	if h.level != nil {
+		return level >= h.level.Level()
+	}
+	return level >= slog.LevelInfo
+}
+
+func (h *loggerLevelHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	clone := *h
+	if clone.level == nil && !clone.grouped {
+		clone.level = boundLoggerLevel(attrs)
+	}
+	clone.Handler = h.Handler.WithAttrs(attrs)
+	return &clone
+}
+
+func (h *loggerLevelHandler) WithGroup(name string) slog.Handler {
+	if name == "" {
+		return h
+	}
+	clone := *h
+	clone.grouped = true
+	clone.Handler = h.Handler.WithGroup(name)
+	return &clone
+}
+
+func boundLoggerLevel(attrs []slog.Attr) *slog.LevelVar {
+	for _, attr := range attrs {
+		if attr.Key == LoggerKey && attr.Value.Kind() == slog.KindString && attr.Value.String() != "" {
+			return GetLoggerLeveler(attr.Value.String())
+		}
+	}
+	return nil
 }
 
 // LevelLogger wraps an slog.Logger and enforces logging at a specific level,
