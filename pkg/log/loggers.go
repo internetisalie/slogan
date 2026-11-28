@@ -310,10 +310,15 @@ func NewLoggerWithOpts(name string, opts ...LoggerOption) *slog.Logger {
 // NewPackageLogger creates a logger automatically named after the calling package.
 // The logger name is derived from the caller's package path with registered prefixes
 // stripped. Additional attributes can be passed and will be attached to all log records.
+// The logger follows slog.Default, including when it is replaced. Do not install it
+// (or a handler forwarding to it) as the default; that would create a dispatch cycle.
 // Typical usage in application code:
 //
 //	var log = NewPackageLogger()
 func NewPackageLogger(attrs ...slog.Attr) *slog.Logger {
 	name := PackageLoggerName(2)
-	return NewLogger(name, attrs...)
+	bound := make([]slog.Attr, 0, 1+len(attrs))
+	bound = append(bound, slog.String(LoggerKey, name))
+	bound = append(bound, attrs...)
+	return slog.New(&packageHandler{ops: []handlerOp{{attrs: bound}}})
 }
