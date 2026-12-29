@@ -47,7 +47,8 @@ func logAttrsFromContext(ctx context.Context) []slog.Attr {
 }
 
 // NewContextAttrsHandler appends ContextWithLogAttrs attributes to each record
-// before passing it to next. It does not change filtering.
+// before passing it to next. It does not change filtering. Like any record attribute they
+// land inside a group the logger has open: request.operation after WithGroup("request").
 func NewContextAttrsHandler(next slog.Handler) slog.Handler {
 	return &contextAttrsHandler{Handler: next}
 }

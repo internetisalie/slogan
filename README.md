@@ -107,12 +107,21 @@ It also routes the standard library's `log` package to the same chain. `NewLogge
 `NewLoggerWithOpts` retain their own handlers: their console destination is stdout before
 `ConfigureRoot`, follows the configured root thereafter, and stays fixed when `WithWriter` is used.
 
+#### Remote Handlers
+
+After `ConfigureRoot`, the handler registered with `RegisterRemoteHandlerFactory` also receives
+what is logged through `slog.Default()`, the standard `log` package and package loggers. It must
+not log through any of them or a `NewLogger` logger, nor forward to the default: that can recurse
+until the stack overflows, or deadlock. To report its own failures it can use
+`log.NewLoggerWithOpts(name)`, which has no remote handler and follows the root destination.
+
 ### Dynamic Level Management
 
-Control log levels for all loggers or specific ones at runtime:
+Control the levels of named loggers at runtime. Package loggers follow these calls only when the
+default includes `NewLoggerLevelHandler`, as the one `ConfigureRoot` installs does:
 
 ```go
-// Set all loggers to WARN
+// Set all named loggers to WARN
 log.SetAllLoggerLevels(slog.LevelWarn)
 
 // Override a specific logger back to DEBUG
@@ -140,6 +149,32 @@ be evaluated, such as one that reads a key the context lacks or costs too much t
 does not match. If no rule matches, `NewLoggerLevelHandler` uses the bound package name; call
 `SetLoggerLevel` to change its threshold. You can omit any of these middleware. The CEL
 expression sees only context attributes, not the bound or per-record attributes.
+
+### Upgrading from v0.2.0
+
+`NewPackageLogger` no longer has its own console, level, format, sanitizer, error enrichment or
+remote handler; they all come from `slog.Default()`. `NewLogger` and `NewLoggerWithOpts` keep theirs.
+
+Without `ConfigureRoot` or a default of your own, a package logger now:
+
+- writes slog's stock text to stderr, not to stdout, and ignores `LOG_FORMAT`;
+- ignores `SetLoggerLevel` and `SetAllLoggerLevels`: INFO and above is written;
+- sends nothing to the registered remote handler;
+- applies no global sanitizer and no error enrichment;
+- deadlocks if the standard `log` package writes to it, as with
+  `stdlog.SetOutput(log.NewLevelLogger(packageLogger, level))`.
+
+After `ConfigureRoot`:
+
+- `slog.Default()` and the standard `log` package also reach the remote handler, with error
+  enrichment. See [Remote Handlers](#remote-handlers) for what that handler must not do.
+- A package logger's level also limits what the remote handler receives. To send it DEBUG records,
+  lower the logger's level.
+- Attributes from `ContextWithLogAttrs` and `ContextWithOperation`, never written before, appear in
+  package logger records.
+
+Every logger with a remote handler now follows a replaced or unregistered factory; one built after
+the registration used to keep the first handler.
 
 ## Structured Logging
 

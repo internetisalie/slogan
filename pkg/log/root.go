@@ -53,7 +53,8 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // once, through slogan's own logger (StandardLogger). It replaces the slog default logger, which
 // also routes the standard library's log package to w. The installed chain applies
 // per-name levels (INFO for unnamed loggers), context attributes and error enrichment,
-// then fans out to the console and any registered remote handler.
+// then fans out to the console and any registered remote handler, which must not log back
+// through the default (see RegisterRemoteHandlerFactory).
 func ConfigureRoot(w io.Writer) {
 	if _, isFile := w.(*os.File); w != nil && !isFile {
 		w = &lockedWriter{writer: w}
@@ -70,8 +71,8 @@ func ConfigureRoot(w io.Writer) {
 	slog.SetDefault(slog.New(NewLoggerLevelHandler(NewContextAttrsHandler(enrichment))))
 }
 
-// handlerOp is one WithAttrs or WithGroup call applied to a rootConsoleHandler: either
-// a non-empty attrs slice or a non-empty group name.
+// handlerOp is one WithAttrs or WithGroup call applied to a rootConsoleHandler or a
+// packageHandler: either a non-empty attrs slice or a non-empty group name.
 type handlerOp struct {
 	attrs []slog.Attr
 	group string

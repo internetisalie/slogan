@@ -189,6 +189,12 @@ var registeredRemoteHandlerFactory RemoteHandlerFactory
 // for RemoteProxyHandler instances. This must be called before loggers using
 // RemoteProxyHandler will actually emit logs. It enables decoupled initialization
 // of logging infrastructure.
+//
+// After ConfigureRoot the handler also receives what is logged through slog.Default, the
+// standard log package and package loggers. It must not log through any of them or a
+// NewLogger logger, nor forward to the default: that can recurse until the stack overflows,
+// or deadlock. To report its own failures it can use NewLoggerWithOpts(name), which has no
+// remote handler and follows the root destination.
 func RegisterRemoteHandlerFactory(factory RemoteHandlerFactory) {
 	registeredRemoteHandlerFactory = factory
 }

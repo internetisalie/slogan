@@ -12,6 +12,10 @@ import (
 
 // LevelRule supplies a threshold until ExpiresAt. A zero expiry never expires.
 // Expression uses celfilter.Compile's syntax over ContextWithLogAttrs values.
+//
+// Values compare by kind: a duration equals duration("5s"), not a number, and a value that
+// only prints as text, such as a UUID passed to slog.Any, never equals that text. Attach an
+// id as an integer or string attribute.
 type LevelRule struct {
 	Expression string
 	Level      slog.Level

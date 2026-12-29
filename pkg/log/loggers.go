@@ -312,6 +312,8 @@ func NewLoggerWithOpts(name string, opts ...LoggerOption) *slog.Logger {
 // stripped. Additional attributes can be passed and will be attached to all log records.
 // The logger follows slog.Default, including when it is replaced. Do not install it
 // (or a handler forwarding to it) as the default; that would create a dispatch cycle.
+// Level, format, sanitizer, error enrichment and remote handler are the default's, so
+// call ConfigureRoot, or install your own chain, to have them.
 // Typical usage in application code:
 //
 //	var log = NewPackageLogger()

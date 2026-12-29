@@ -31,6 +31,8 @@ var (
 // SetAllLoggerLevels sets the log level for all currently registered loggers
 // and establishes the default level for loggers created in the future.
 // This is useful for dynamic log level adjustment at runtime.
+// It affects package loggers only while the slog default includes NewLoggerLevelHandler,
+// as ConfigureRoot's does.
 func SetAllLoggerLevels(level slog.Level) {
 	loggerLevelsLock.Lock()
 	defer loggerLevelsLock.Unlock()
@@ -44,6 +46,8 @@ func SetAllLoggerLevels(level slog.Level) {
 // SetLoggerLevel sets the log level for a specific named logger.
 // If the logger hasn't been created yet, the level is recorded and applied
 // when the logger is first instantiated.
+// It affects a package logger only while the slog default includes NewLoggerLevelHandler,
+// as ConfigureRoot's does.
 func SetLoggerLevel(name string, level slog.Level) {
 	GetLoggerLeveler(name).Set(level)
 }
@@ -155,6 +159,10 @@ type StdLogger interface {
 // independent of the parent logger's configured level. This is useful for
 // creating specialized loggers (e.g., error-level only loggers) from a
 // parent structured logger.
+//
+// Do not pass one over a package logger to the standard library's log.SetOutput before
+// ConfigureRoot: slog's stock default writes to that same log package, so the first
+// log.Print deadlocks.
 func NewLevelLogger(parent *slog.Logger, level slog.Level) *LevelLogger {
 	return &LevelLogger{
 		parent: parent,
