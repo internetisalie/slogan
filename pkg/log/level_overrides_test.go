@@ -67,3 +67,22 @@ func TestLevelOverrideWorksWithoutNameMiddleware(t *testing.T) {
 	require.NoError(t, overrides.SetRules(log.LevelRule{Expression: `true`, Level: slog.LevelInfo}))
 	assert.True(t, l.Enabled(ctx, slog.LevelInfo))
 }
+
+func TestLevelOverrideRuleThatCannotBeEvaluatedDoesNotMatch(t *testing.T) {
+	var overrides log.LevelOverrides
+	var output bytes.Buffer
+	l := slog.New(overrides.Wrap(slog.NewTextHandler(&output, nil)))
+	needsKey := log.LevelRule{Expression: `attrs["sim.system.id"] == 5`, Level: slog.LevelError + 4}
+	without := context.Background()
+
+	require.NoError(t, overrides.SetRules(needsKey))
+	l.ErrorContext(without, "names no system")
+	assert.Contains(t, output.String(), `level=ERROR msg="names no system"`)
+
+	require.NoError(t, overrides.SetRules(needsKey, log.LevelRule{Expression: `true`, Level: slog.LevelDebug}))
+	l.DebugContext(without, "later rule decides")
+	assert.Contains(t, output.String(), `level=DEBUG msg="later rule decides"`)
+
+	with := log.ContextWithLogAttrs(without, slog.Int("sim.system.id", 5))
+	assert.False(t, l.Enabled(with, slog.LevelError))
+}

@@ -50,8 +50,8 @@ func (o *LevelOverrides) SetRules(rules ...LevelRule) error {
 }
 
 // Wrap checks the first unexpired matching rule before calling next.Enabled.
-// A match owns the threshold; no match delegates. An evaluation error reports
-// a diagnostic to stderr and disables that call without applying any other rule.
+// A match owns the threshold; no match delegates. A rule whose expression cannot
+// be evaluated, such as one that reads a key the context lacks, does not match.
 func (o *LevelOverrides) Wrap(next slog.Handler) slog.Handler {
 	return &overrideHandler{Handler: next, overrides: o}
 }
@@ -63,20 +63,12 @@ type overrideHandler struct {
 
 func (h *overrideHandler) Enabled(ctx context.Context, level slog.Level) bool {
 	if rules := h.overrides.rules.Load(); rules != nil {
-		min, matched, err := matchLevel(ctx, *rules, time.Now())
-		if err != nil {
-			reportLoggingFailure(errLevelEvaluation)
-			return false
-		}
-		if matched {
+		if min, matched := matchLevel(ctx, *rules, time.Now()); matched {
 			return level >= min
 		}
 	}
 	return h.Handler.Enabled(ctx, level)
 }
-
-// Avoid printing evaluation errors, which can include user-controlled attribute values.
-const errLevelEvaluation loggingRefusal = "slogan: CEL level rule evaluation failed"
 
 func (h *overrideHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return h.overrides.Wrap(h.Handler.WithAttrs(attrs))
@@ -86,7 +78,7 @@ func (h *overrideHandler) WithGroup(name string) slog.Handler {
 	return h.overrides.Wrap(h.Handler.WithGroup(name))
 }
 
-func matchLevel(ctx context.Context, rules levelRules, now time.Time) (slog.Level, bool, error) {
+func matchLevel(ctx context.Context, rules levelRules, now time.Time) (slog.Level, bool) {
 	var a map[string]any
 	for i := range rules {
 		rule := &rules[i]
@@ -98,15 +90,12 @@ func matchLevel(ctx context.Context, rules levelRules, now time.Time) (slog.Leve
 			a = make(map[string]any, len(attrs))
 			collectFilterAttrs(a, attrs)
 		}
-		matched, err := rule.filter.Evaluate(a)
-		if err != nil {
-			return 0, false, fmt.Errorf("match level rule %d: %w", i+1, err)
-		}
-		if matched {
-			return rule.level, true, nil
+		// An absent key is an ordinary call, so an evaluation error is not reported.
+		if matched, err := rule.filter.Evaluate(a); err == nil && matched {
+			return rule.level, true
 		}
 	}
-	return 0, false, nil
+	return 0, false
 }
 
 func collectFilterAttrs(dst map[string]any, attrs []slog.Attr) {

@@ -134,9 +134,10 @@ handler := overrides.Wrap(log.NewLoggerLevelHandler(log.NewContextAttrsHandler(s
 slog.SetDefault(slog.New(handler))
 ```
 
-The first matching, unexpired rule supplies the threshold. If no rule matches,
-`NewLoggerLevelHandler` uses the bound package name; call `SetLoggerLevel` to change its
-threshold. You can omit any of these middleware. The CEL expression sees only context
+The first matching, unexpired rule supplies the threshold. A rule whose expression cannot
+be evaluated, such as one that reads a key the context lacks, does not match. If no rule
+matches, `NewLoggerLevelHandler` uses the bound package name; call `SetLoggerLevel` to change
+its threshold. You can omit any of these middleware. The CEL expression sees only context
 attributes, not the bound or per-record attributes.
 
 ## Structured Logging
