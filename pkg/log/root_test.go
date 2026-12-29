@@ -209,6 +209,24 @@ func TestLoggerWithExplicitWriterKeepsItAfterConfigureRoot(t *testing.T) {
 	assert.Empty(t, root.String())
 }
 
+func TestConfigureRootAppliesTheGlobalSanitizer(t *testing.T) {
+	restoreRootAfterTest(t)
+	previous := sanitizer
+	t.Cleanup(func() { RegisterSanitizer(previous) })
+	RegisterSanitizer(SanitizerFunc(func(a slog.Attr) slog.Value {
+		if a.Key == "password" {
+			return slog.StringValue("masked")
+		}
+		return a.Value
+	}))
+
+	buf := &bytes.Buffer{}
+	ConfigureRoot(buf)
+	NewPackageLogger().Info("login", "password", "hunter2")
+
+	assert.Contains(t, buf.String(), "password=masked")
+}
+
 func TestDefaultSlogLoggerWritesToRootAfterConfigureRoot(t *testing.T) {
 	restoreRootAfterTest(t)
 

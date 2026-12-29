@@ -45,7 +45,9 @@ var sanitizer Sanitizer
 
 // RegisterSanitizer registers a global sanitizer that is applied to all log attributes
 // that don't have a local sanitizer. This allows for application-wide redaction of
-// sensitive data types.
+// sensitive data types. A default handler that ConfigureRoot did not install (slog's own,
+// or yours) applies it only if you give that handler NewSanitizerAttrReplacer(nil, nil).
+// Remote handlers and those passed to WithHandlers must likewise apply it themselves.
 func RegisterSanitizer(s Sanitizer) {
 	sanitizer = s
 }

@@ -63,7 +63,7 @@ func ConfigureRoot(w io.Writer) {
 	ho := slog.HandlerOptions{
 		// The outer level handler admits the record; do not filter again at the console.
 		Level:       slog.Level(math.MinInt),
-		ReplaceAttr: NewTimestampAttrReplacer(nil, FormatTimestampMicro).ReplaceAttr,
+		ReplaceAttr: NewTimestampAttrReplacer(NewSanitizerAttrReplacer(nil, nil), FormatTimestampMicro).ReplaceAttr,
 	}
 	sinks := slogmulti.Fanout(NewConsoleHandler(&ho, w, ""), NewRemoteHandler())
 	enrichment := slogmulti.Pipe(NewErrorAttrsMiddleware()).Handler(sinks)

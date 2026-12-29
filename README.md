@@ -217,7 +217,9 @@ Register additional handlers or inject middleware into the `slog` pipeline:
 
 ### Data Sanitization
 
-Protect sensitive fields using the `Sanitizer` interface. Sanitizers can be global (via `RegisterSanitizer`) or per-logger:
+Protect sensitive fields using the `Sanitizer` interface. Sanitizers can be global (via `RegisterSanitizer`) or per-logger.
+slogan's consoles apply the global one. slog's stock default, a default you install and a remote handler apply it only if
+you give that handler the replacer `log.NewSanitizerAttrReplacer(nil, nil)`.
 
 ```go
 masker := log.SanitizerFunc(func(a slog.Attr) slog.Value {
