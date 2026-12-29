@@ -125,7 +125,7 @@ func assertRecursiveDefault(t *testing.T, wrap func(slog.Handler) slog.Handler) 
 	t.Log(strings.TrimSpace(string(contents)))
 }
 
-const recursionDiagnostic = "slogan: a package logger was called while it was already dispatching on this context; record dropped\n"
+const recursionDiagnostic = "slogan: a package logger was called while it was already dispatching on this context; call refused\n"
 
 func TestPackageLoggerReportsACycleOnlyHandleSees(t *testing.T) {
 	restoreRootAfterTest(t)

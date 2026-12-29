@@ -98,8 +98,9 @@ Package loggers follow `slog.Default()`, even when they were created before it w
 or replaced. Records emitted before configuration go to slog's stock default (normally stderr)
 and are not replayed. Do not pass a package logger or a handler that forwards to one to
 `slog.SetDefault`. A package logger called on the context of a dispatch that has not returned,
-by such a cycle or by a handler that logs on the context it was given, drops the record and
-says so on stderr. That includes a goroutine the handler started, while the dispatch is live.
+by such a cycle or by a handler that logs on the context it was given, is refused: it writes
+nothing but a line on stderr. That includes a goroutine the handler started, while the dispatch
+is live.
 
 `ConfigureRoot` installs name-based filtering (INFO for unnamed loggers), context attributes,
 and error enrichment, followed by the selected console format and any registered remote sink.
@@ -114,6 +115,7 @@ what is logged through `slog.Default()`, the standard `log` package and package 
 not log through any of them or a `NewLogger` logger, nor forward to the default: that can recurse
 until the stack overflows, or deadlock. To report its own failures it can use
 `log.NewLoggerWithOpts(name)`, which has no remote handler and follows the root destination.
+The rule holds for every handler in the default, your own included.
 
 ### Dynamic Level Management
 
@@ -171,10 +173,13 @@ After `ConfigureRoot`:
 - A package logger's level also limits what the remote handler receives. To send it DEBUG records,
   lower the logger's level.
 - Attributes from `ContextWithLogAttrs` and `ContextWithOperation`, never written before, appear in
-  package logger records.
+  the records of package loggers and `slog.Default()`.
+- `slog.Default()` also applies the global sanitizer on its console.
 
 Every logger with a remote handler now follows a replaced or unregistered factory; one built after
-the registration used to keep the first handler.
+the registration used to keep the first handler. One built before it now sends a repeated key each
+time it was bound, not only its last value, and an open group as one object. For the remote handler,
+bound attributes are applied again for each record, so bind values that do not change.
 
 ## Structured Logging
 
@@ -254,8 +259,9 @@ Register additional handlers or inject middleware into the `slog` pipeline:
 ### Data Sanitization
 
 Protect sensitive fields using the `Sanitizer` interface. Sanitizers can be global (via `RegisterSanitizer`) or per-logger.
-slogan's consoles apply the global one. slog's stock default, a default you install and a remote handler apply it only if
-you give that handler the replacer `log.NewSanitizerAttrReplacer(nil, nil)`.
+The consoles of `ConfigureRoot`, `NewLogger` and `NewLoggerWithOpts` apply the global one, except in the `human` and `plain`
+formats, which apply no sanitizer, a logger's own included. slog's stock default, a default you install and a remote handler
+apply it only if you give that handler the replacer `log.NewSanitizerAttrReplacer(nil, nil)`.
 
 ```go
 masker := log.SanitizerFunc(func(a slog.Attr) slog.Value {
@@ -350,11 +356,11 @@ slogan provides multiple output handlers, each optimized for different use cases
 
 | Handler | Format | Best For | Output |
 | :--- | :--- | :--- | :--- |
-| Human | `human` | Development & debugging | Multi-line formatted text with structure |
+| Human | `human` | Development & debugging | Multi-line formatted text with structure; applies no sanitizer |
 | JSON | `json` | Log aggregation & parsing | Compact JSON objects |
 | Logfmt | `logfmt` (default) | CLI tools & awk/grep | key=value pairs |
 | Tint | `tint` | Terminals with color | Colored key=value pairs |
-| Plain | `plain` | Container logs & simplicity | Message only, no structure |
+| Plain | `plain` | Container logs & simplicity | Message only, no structure; applies no sanitizer |
 
 ### Format Selection
 

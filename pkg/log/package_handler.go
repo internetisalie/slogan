@@ -14,7 +14,7 @@ type loggingRefusal string
 func (r loggingRefusal) Error() string { return string(r) }
 func (loggingRefusal) Refusal() bool   { return true }
 
-const errRecursiveDefault loggingRefusal = "slogan: a package logger was called while it was already dispatching on this context; record dropped"
+const errRecursiveDefault loggingRefusal = "slogan: a package logger was called while it was already dispatching on this context; call refused"
 
 type packageDispatchKey struct{}
 

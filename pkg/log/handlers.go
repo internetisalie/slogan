@@ -124,7 +124,8 @@ func NewConsoleHandler(ho *slog.HandlerOptions, writer io.Writer, format string)
 // RemoteProxyHandler is a handler that asks the registered handler factory for a handler on
 // every call, so loggers can be created before the factory is registered and follow it when
 // it is replaced or unregistered. WithAttrs and WithGroup calls are kept and replayed in
-// order on each handler the factory returns.
+// order on each handler the factory returns. Bound attributes are applied again for each
+// record, so bind values that do not change.
 type RemoteProxyHandler struct {
 	ops []handlerOp
 }
@@ -171,7 +172,7 @@ func (h *RemoteProxyHandler) leafHandler() slog.Handler {
 
 // RemoteHandlerFactory is a factory function that returns the remote slog.Handler.
 // It is called several times per record, and concurrently when several goroutines log, so
-// it should return a handler built once.
+// it should return a handler built once. It must never return nil.
 type RemoteHandlerFactory func() slog.Handler
 
 // registeredRemoteHandlerFactory is nil while no factory is registered.
