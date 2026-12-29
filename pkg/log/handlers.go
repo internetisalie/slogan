@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/samber/mo"
@@ -121,11 +122,10 @@ func NewConsoleHandler(ho *slog.HandlerOptions, writer io.Writer, format string)
 
 // RemoteProxyHandler is a handler that asks the registered handler factory for a handler on
 // every call, so loggers can be created before the factory is registered and follow it when
-// it is replaced or unregistered. Attributes and groups are buffered and applied to each
-// handler the factory returns.
+// it is replaced or unregistered. WithAttrs and WithGroup calls are kept and replayed in
+// order on each handler the factory returns.
 type RemoteProxyHandler struct {
-	attrs  []slog.Attr // tree of saved attributes
-	groups []string    // current group path names
+	ops []handlerOp
 }
 
 // Enabled reports whether the handler will process records at the given level.
@@ -149,10 +149,7 @@ func (h *RemoteProxyHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		return h
 	}
 
-	return &RemoteProxyHandler{
-		attrs:  SetAttrsAtPath(h.attrs, h.groups, attrs),
-		groups: h.groups,
-	}
+	return &RemoteProxyHandler{ops: append(slices.Clip(h.ops), handlerOp{attrs: slices.Clone(attrs)})}
 }
 
 func (h *RemoteProxyHandler) WithGroup(name string) slog.Handler {
@@ -160,23 +157,14 @@ func (h *RemoteProxyHandler) WithGroup(name string) slog.Handler {
 		return h
 	}
 
-	return &RemoteProxyHandler{
-		attrs:  h.attrs,
-		groups: AddGroup(h.groups, name),
-	}
+	return &RemoteProxyHandler{ops: append(slices.Clip(h.ops), handlerOp{group: name})}
 }
 
 func (h *RemoteProxyHandler) leafHandler() slog.Handler {
 	if registeredRemoteHandlerFactory == nil {
 		return nil
 	}
-
-	result := registeredRemoteHandlerFactory()
-	result = result.WithAttrs(h.attrs)
-	for _, group := range h.groups {
-		result = result.WithGroup(group)
-	}
-	return result
+	return replayOps(registeredRemoteHandlerFactory(), h.ops)
 }
 
 // RemoteHandlerFactory is a factory function that returns the remote slog.Handler.

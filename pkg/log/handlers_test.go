@@ -100,3 +100,49 @@ func TestPackageLoggerStopsAtAnUnregisteredRemoteFactory(t *testing.T) {
 	assert.Contains(t, remote.String(), "msg=one")
 	assert.NotContains(t, remote.String(), "msg=two")
 }
+
+// remoteJSONSink registers a JSON remote handler, without times, that writes to the returned buffer.
+func remoteJSONSink() *bytes.Buffer {
+	out := &bytes.Buffer{}
+	handler := slog.NewJSONHandler(out, &slog.HandlerOptions{ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) == 0 && a.Key == slog.TimeKey {
+			return slog.Attr{}
+		}
+		return a
+	}})
+	RegisterRemoteHandlerFactory(func() slog.Handler { return handler })
+	return out
+}
+
+func TestRemoteHandlerReceivesBindingsAsMade(t *testing.T) {
+	restoreRootAfterTest(t)
+	remote := remoteJSONSink()
+	ConfigureRoot(io.Discard)
+
+	NewPackageLogger().WithGroup("request").With("id", 1).Info("grouped", "method", "POST")
+	assert.Equal(t, `{"level":"INFO","msg":"grouped","logger":"slogan.pkg.log","request":{"id":1,"method":"POST"}}`+"\n", remote.String())
+
+	remote.Reset()
+	NewPackageLogger().With("id", 1).With("id", 2).Info("repeated")
+	assert.Equal(t, `{"level":"INFO","msg":"repeated","logger":"slogan.pkg.log","id":1,"id":2}`+"\n", remote.String())
+}
+
+func TestRemoteProxySiblingsKeepTheirOwnBindings(t *testing.T) {
+	restoreRootAfterTest(t)
+	remote := remoteJSONSink()
+	// Three bindings leave spare capacity in a slice grown by append.
+	parent := slog.New(NewRemoteHandler()).With("a", 1).With("b", 2).With("c", 3)
+	first, second := parent.With("first", 1), parent.With("second", 2)
+	outer, inner := parent.WithGroup("outer"), parent.WithGroup("inner")
+
+	first.Info("attrs")
+	second.Info("attrs")
+	assert.Equal(t, `{"level":"INFO","msg":"attrs","a":1,"b":2,"c":3,"first":1}`+"\n"+
+		`{"level":"INFO","msg":"attrs","a":1,"b":2,"c":3,"second":2}`+"\n", remote.String())
+
+	remote.Reset()
+	outer.Info("group", "id", 1)
+	inner.Info("group", "id", 2)
+	assert.Equal(t, `{"level":"INFO","msg":"group","a":1,"b":2,"c":3,"outer":{"id":1}}`+"\n"+
+		`{"level":"INFO","msg":"group","a":1,"b":2,"c":3,"inner":{"id":2}}`+"\n", remote.String())
+}

@@ -71,8 +71,8 @@ func ConfigureRoot(w io.Writer) {
 	slog.SetDefault(slog.New(NewLoggerLevelHandler(NewContextAttrsHandler(enrichment))))
 }
 
-// handlerOp is one WithAttrs or WithGroup call applied to a rootConsoleHandler or a
-// packageHandler: either a non-empty attrs slice or a non-empty group name.
+// handlerOp is one WithAttrs or WithGroup call kept by a handler that builds or looks up its
+// target later: either a non-empty attrs slice or a non-empty group name.
 type handlerOp struct {
 	attrs []slog.Attr
 	group string
@@ -157,13 +157,5 @@ func (h *rootConsoleHandler) build(dest *rootDestination) slog.Handler {
 	}
 
 	ho := h.options
-	handler := NewConsoleHandler(&ho, writer, h.format)
-	for _, op := range h.ops {
-		if op.group != "" {
-			handler = handler.WithGroup(op.group)
-		} else {
-			handler = handler.WithAttrs(op.attrs)
-		}
-	}
-	return handler
+	return replayOps(NewConsoleHandler(&ho, writer, h.format), h.ops)
 }

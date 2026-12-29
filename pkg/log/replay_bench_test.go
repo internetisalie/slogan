@@ -20,7 +20,7 @@ func BenchmarkPackageReplay(b *testing.B) {
 		{name: "Hit", resolve: currentPackageHandler},
 		{name: "Miss", resolve: currentPackageHandler, shift: 1},
 		{name: "NoCache", resolve: func(h *packageHandler, d *slog.Logger) slog.Handler {
-			return replayPackageOps(d.Handler(), h.ops)
+			return replayOps(d.Handler(), h.ops)
 		}},
 	} {
 		b.Run(tc.name, func(b *testing.B) { benchmarkPackageReplay(b, defaults, tc.resolve, tc.shift != 0) })

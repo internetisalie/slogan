@@ -90,12 +90,13 @@ func currentPackageHandler(h *packageHandler, d *slog.Logger) slog.Handler {
 	if cached := h.cache.Load(); cached != nil && cached.logger == d {
 		return cached.handler
 	}
-	next := replayPackageOps(d.Handler(), h.ops)
+	next := replayOps(d.Handler(), h.ops)
 	h.cache.Store(&packageHandlerCache{logger: d, handler: next})
 	return next
 }
 
-func replayPackageOps(next slog.Handler, ops []handlerOp) slog.Handler {
+// replayOps applies ops to next in the order they were made.
+func replayOps(next slog.Handler, ops []handlerOp) slog.Handler {
 	for _, op := range ops {
 		if op.group != "" {
 			next = next.WithGroup(op.group)
