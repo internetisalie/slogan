@@ -119,10 +119,10 @@ func NewConsoleHandler(ho *slog.HandlerOptions, writer io.Writer, format string)
 	return console
 }
 
-// RemoteProxyHandler is a handler that defers handler creation until the handler factory
-// is registered. This enables decoupling logger setup from handler availability, allowing
-// loggers to be created before handlers are configured. Attributes and groups are buffered
-// until a real handler becomes available.
+// RemoteProxyHandler is a handler that asks the registered handler factory for a handler on
+// every call, so loggers can be created before the factory is registered and follow it when
+// it is replaced or unregistered. Attributes and groups are buffered and applied to each
+// handler the factory returns.
 type RemoteProxyHandler struct {
 	attrs  []slog.Attr // tree of saved attributes
 	groups []string    // current group path names
@@ -145,9 +145,6 @@ func (h *RemoteProxyHandler) Handle(ctx context.Context, record slog.Record) err
 }
 
 func (h *RemoteProxyHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	if n := h.leafHandler(); n != nil {
-		return n.WithAttrs(attrs)
-	}
 	if len(attrs) == 0 {
 		return h
 	}
@@ -159,10 +156,6 @@ func (h *RemoteProxyHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 }
 
 func (h *RemoteProxyHandler) WithGroup(name string) slog.Handler {
-	if n := h.leafHandler(); n != nil {
-		return n.WithGroup(name)
-	}
-
 	if name == "" {
 		return h
 	}
@@ -186,8 +179,8 @@ func (h *RemoteProxyHandler) leafHandler() slog.Handler {
 	return result
 }
 
-// RemoteHandlerFactory is a factory function that creates slog.Handler instances.
-// Used to defer handler creation until it's needed.
+// RemoteHandlerFactory is a factory function that returns the remote slog.Handler.
+// It is called several times per record, so it should return a handler built once.
 type RemoteHandlerFactory func() slog.Handler
 
 var registeredRemoteHandlerFactory RemoteHandlerFactory
