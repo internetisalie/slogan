@@ -181,7 +181,7 @@ func WithFormat(f string) LoggerOption {
 }
 
 // WithLeveler sets a custom leveler to control log levels dynamically.
-// If not specified, defaults to the leveler for the logger's name registered with SetLogLevel.
+// If not specified, defaults to the leveler for the logger's name set with SetLoggerLevel.
 func WithLeveler(l slog.Leveler) LoggerOption {
 	return func(o *loggerOptions) {
 		o.leveler = l
