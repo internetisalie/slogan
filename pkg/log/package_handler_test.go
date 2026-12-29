@@ -192,6 +192,26 @@ func TestPackageLoggerRefusesACallDuringTheDispatch(t *testing.T) {
 	assert.Equal(t, recursionDiagnostic, string(contents))
 }
 
+func TestPackageLoggerSiblingsKeepTheirOwnBindings(t *testing.T) {
+	restoreRootAfterTest(t)
+	var out bytes.Buffer
+	slog.SetDefault(textDefault(&out, "x"))
+	// Three bindings leave spare capacity in a slice grown by append.
+	parent := NewPackageLogger().With("a", 1).With("b", 2)
+	first, second := parent.With("first", 1), parent.With("second", 2)
+	outer, inner := parent.WithGroup("outer"), parent.WithGroup("inner")
+
+	first.Info("attrs")
+	second.Info("attrs")
+	const bound = "level=INFO msg=%s origin=x logger=slogan.pkg.log a=1 b=2 %s\n"
+	assert.Equal(t, fmt.Sprintf(bound, "attrs", "first=1")+fmt.Sprintf(bound, "attrs", "second=2"), out.String())
+
+	out.Reset()
+	outer.Info("group", "id", 1)
+	inner.Info("group", "id", 2)
+	assert.Equal(t, fmt.Sprintf(bound, "group", "outer.id=1")+fmt.Sprintf(bound, "group", "inner.id=2"), out.String())
+}
+
 func captureDiagnostic(t *testing.T) *os.File {
 	t.Helper()
 	f, err := os.Create(filepath.Join(t.TempDir(), "stderr.log"))

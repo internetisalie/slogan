@@ -3,6 +3,7 @@ package log
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	stdlog "log"
 	"log/slog"
@@ -225,6 +226,26 @@ func TestConfigureRootAppliesTheGlobalSanitizer(t *testing.T) {
 	NewPackageLogger().Info("login", "password", "hunter2")
 
 	assert.Contains(t, buf.String(), "password=masked")
+}
+
+func TestConfigureRootSendsEnrichedDebugRecordsToConsoleAndRemote(t *testing.T) {
+	restoreRootAfterTest(t)
+	remote := remoteSink()
+	console := &bytes.Buffer{}
+	ConfigureRoot(console)
+	logger := NewPackageLogger()
+	name := PackageLoggerName(1)
+	t.Cleanup(func() { SetLoggerLevel(name, slog.LevelInfo) })
+	SetLoggerLevel(name, slog.LevelDebug)
+
+	// The error raises the level, but not to one the console would admit by default.
+	err := Wrap(errors.New("database failure"),
+		WithErrorLevel(slog.LevelDebug+1), WithErrorAttrs(slog.String("db_id", "prod-01")))
+	logger.Debug("query failed", ErrorKey, err)
+
+	const enriched = `level=DEBUG\+1 msg="query failed" logger=slogan\.pkg\.log db_id=prod-01 error\.stack="[^"]*database failure[^"]*" error\.message="database failure"\n$`
+	assert.Regexp(t, enriched, console.String())
+	assert.Regexp(t, enriched, remote.String())
 }
 
 func TestDefaultSlogLoggerWritesToRootAfterConfigureRoot(t *testing.T) {
