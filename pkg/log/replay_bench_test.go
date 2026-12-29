@@ -31,7 +31,7 @@ func benchmarkPackageReplay(b *testing.B, defaults [2]*slog.Logger, resolve func
 	b.Helper()
 	h := NewPackageLogger().WithGroup("request").With("id", "bench").Handler().(*packageHandler)
 	r := slog.Record{Level: slog.LevelInfo, Message: "replay"}
-	ctx, _ := markPackageDispatch(context.Background())
+	ctx := context.Background()
 	currentPackageHandler(h, defaults[0]) // Warm the hit; the miss starts at defaults[1].
 	mask := 0
 	if change {
@@ -39,6 +39,7 @@ func benchmarkPackageReplay(b *testing.B, defaults [2]*slog.Logger, resolve func
 	}
 	b.ResetTimer()
 	for i := range b.N {
+		ctx, _ := markPackageDispatch(ctx)
 		if err := resolve(h, defaults[(i+1)&mask]).Handle(ctx, r); err != nil {
 			b.Fatal(err)
 		}
