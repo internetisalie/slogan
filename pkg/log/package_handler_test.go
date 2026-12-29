@@ -121,8 +121,75 @@ func assertRecursiveDefault(t *testing.T, wrap func(slog.Handler) slog.Handler) 
 	assert.ErrorIs(t, logger.Handler().Handle(context.Background(), slog.Record{Message: "cycle"}), errRecursiveDefault)
 	contents, err := os.ReadFile(stderr.Name())
 	require.NoError(t, err)
-	assert.Equal(t, "slogan: slog.Default routes back to a package logger\n", string(contents))
+	assert.Equal(t, strings.Repeat(recursionDiagnostic, 2), string(contents), "one line for Enabled, one for Handle")
 	t.Log(strings.TrimSpace(string(contents)))
+}
+
+const recursionDiagnostic = "slogan: a package logger was called while it was already dispatching on this context; record dropped\n"
+
+func TestPackageLoggerReportsACycleOnlyHandleSees(t *testing.T) {
+	restoreRootAfterTest(t)
+	stderr := captureDiagnostic(t)
+	logger := NewPackageLogger()
+	slog.SetDefault(slog.New(NewLoggerLevelHandler(logger.Handler())))
+	logger.Error("lost")
+	contents, err := os.ReadFile(stderr.Name())
+	require.NoError(t, err)
+	assert.Equal(t, recursionDiagnostic, string(contents))
+}
+
+// contextSink records what it receives and hands each record's context to onHandle.
+type contextSink struct {
+	slog.Handler
+	onHandle func(context.Context)
+}
+
+func (s contextSink) Handle(ctx context.Context, r slog.Record) error {
+	err := s.Handler.Handle(ctx, r)
+	s.onHandle(ctx)
+	return err
+}
+
+func (s contextSink) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return contextSink{Handler: s.Handler.WithAttrs(attrs), onHandle: s.onHandle}
+}
+
+func TestPackageLoggerWritesOnAKeptContextAfterTheDispatch(t *testing.T) {
+	restoreRootAfterTest(t)
+	var out bytes.Buffer
+	var kept context.Context
+	slog.SetDefault(slog.New(contextSink{
+		Handler:  slog.NewTextHandler(&out, nil),
+		onHandle: func(ctx context.Context) { kept = ctx },
+	}))
+	logger := NewPackageLogger()
+	logger.Info("first")
+	logger.InfoContext(kept, "later")
+	assert.Contains(t, out.String(), "msg=later")
+}
+
+func TestPackageLoggerRefusesACallDuringTheDispatch(t *testing.T) {
+	restoreRootAfterTest(t)
+	stderr := captureDiagnostic(t)
+	const stop = 3 // ends the recursion when nothing refuses it
+	var out bytes.Buffer
+	logger := NewPackageLogger()
+	calls := 0
+	slog.SetDefault(slog.New(contextSink{
+		Handler: slog.NewTextHandler(&out, nil),
+		onHandle: func(ctx context.Context) {
+			if calls++; calls < stop {
+				logger.ErrorContext(ctx, "nested")
+			}
+		},
+	}))
+	logger.Info("application record")
+	contents, err := os.ReadFile(stderr.Name())
+	require.NoError(t, err)
+	assert.Equal(t, 1, calls)
+	assert.Contains(t, out.String(), `msg="application record"`)
+	assert.NotContains(t, out.String(), "msg=nested")
+	assert.Equal(t, recursionDiagnostic, string(contents))
 }
 
 func captureDiagnostic(t *testing.T) *os.File {

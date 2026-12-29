@@ -97,8 +97,9 @@ log.ConfigureRoot(os.Stderr)
 Package loggers follow `slog.Default()`, even when they were created before it was installed
 or replaced. Records emitted before configuration go to slog's stock default (normally stderr)
 and are not replayed. Do not pass a package logger or a handler that forwards to one to
-`slog.SetDefault`. The package logger refuses direct cycles and cycles through wrappers that
-forward the context, reporting the refusal to stderr when `Enabled` detects it.
+`slog.SetDefault`. A package logger called on the context of a dispatch that has not returned,
+by such a cycle or by a handler that logs on the context it was given, drops the record and
+says so on stderr. That includes a goroutine the handler started, while the dispatch is live.
 
 `ConfigureRoot` installs name-based filtering (INFO for unnamed loggers), context attributes,
 and error enrichment, followed by the selected console format and any registered remote sink.

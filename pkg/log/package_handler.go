@@ -14,9 +14,13 @@ type loggingRefusal string
 func (r loggingRefusal) Error() string { return string(r) }
 func (loggingRefusal) Refusal() bool   { return true }
 
-const errRecursiveDefault loggingRefusal = "slogan: slog.Default routes back to a package logger"
+const errRecursiveDefault loggingRefusal = "slogan: a package logger was called while it was already dispatching on this context; record dropped"
 
 type packageDispatchKey struct{}
+
+// packageDispatch marks a context during one dispatch. Handlers may keep the context, so
+// done tells a call made after the dispatch returned from a recursive one.
+type packageDispatch struct{ done atomic.Bool }
 
 type packageHandlerCache struct {
 	logger  *slog.Logger
@@ -31,20 +35,24 @@ type packageHandler struct {
 }
 
 func (h *packageHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	d := slog.Default()
-	if recursiveDefault(ctx, d) {
+	if recursiveDispatch(ctx) {
 		reportLoggingFailure(errRecursiveDefault)
 		return false
 	}
-	return currentPackageHandler(h, d).Enabled(markPackageDispatch(ctx), level)
+	ctx, dispatch := markPackageDispatch(ctx)
+	defer dispatch.done.Store(true)
+	return currentPackageHandler(h, slog.Default()).Enabled(ctx, level)
 }
 
 func (h *packageHandler) Handle(ctx context.Context, r slog.Record) error {
-	d := slog.Default()
-	if recursiveDefault(ctx, d) {
+	if recursiveDispatch(ctx) {
+		// slog.Logger ignores a handler's error.
+		reportLoggingFailure(errRecursiveDefault)
 		return errRecursiveDefault
 	}
-	return currentPackageHandler(h, d).Handle(markPackageDispatch(ctx), r)
+	ctx, dispatch := markPackageDispatch(ctx)
+	defer dispatch.done.Store(true)
+	return currentPackageHandler(h, slog.Default()).Handle(ctx, r)
 }
 
 func (h *packageHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
@@ -61,13 +69,14 @@ func (h *packageHandler) WithGroup(name string) slog.Handler {
 	return &packageHandler{ops: append(slices.Clip(h.ops), handlerOp{group: name})}
 }
 
-func recursiveDefault(ctx context.Context, d *slog.Logger) bool {
-	_, direct := d.Handler().(*packageHandler)
-	return direct || ctx.Value(packageDispatchKey{}) != nil
+func recursiveDispatch(ctx context.Context) bool {
+	outer, _ := ctx.Value(packageDispatchKey{}).(*packageDispatch)
+	return outer != nil && !outer.done.Load()
 }
 
-func markPackageDispatch(ctx context.Context) context.Context {
-	return context.WithValue(ctx, packageDispatchKey{}, true)
+func markPackageDispatch(ctx context.Context) (context.Context, *packageDispatch) {
+	dispatch := new(packageDispatch)
+	return context.WithValue(ctx, packageDispatchKey{}, dispatch), dispatch
 }
 
 func reportLoggingFailure(err error) {
