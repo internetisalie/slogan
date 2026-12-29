@@ -6,6 +6,7 @@ import (
 	"io"
 	stdlog "log"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,4 +86,14 @@ func TestLevelOverrideRuleThatCannotBeEvaluatedDoesNotMatch(t *testing.T) {
 
 	with := log.ContextWithLogAttrs(without, slog.Int("sim.system.id", 5))
 	assert.False(t, l.Enabled(with, slog.LevelError))
+}
+
+func TestLevelOverrideRuleOverTheCostLimitDoesNotMatch(t *testing.T) {
+	var overrides log.LevelOverrides
+	l := slog.New(overrides.Wrap(slog.NewTextHandler(io.Discard, nil)))
+	// True after 60*60*60 steps.
+	list := "[" + strings.Repeat("1,", 59) + "1]"
+	expensive := list + ".all(a, " + list + ".all(b, " + list + ".all(c, true)))"
+	require.NoError(t, overrides.SetRules(log.LevelRule{Expression: expensive, Level: slog.LevelDebug}))
+	assert.False(t, l.Enabled(context.Background(), slog.LevelDebug))
 }

@@ -51,7 +51,8 @@ func (o *LevelOverrides) SetRules(rules ...LevelRule) error {
 
 // Wrap checks the first unexpired matching rule before calling next.Enabled.
 // A match owns the threshold; no match delegates. A rule whose expression cannot
-// be evaluated, such as one that reads a key the context lacks, does not match.
+// be evaluated, such as one that reads a key the context lacks or costs too much to
+// evaluate, does not match.
 func (o *LevelOverrides) Wrap(next slog.Handler) slog.Handler {
 	return &overrideHandler{Handler: next, overrides: o}
 }

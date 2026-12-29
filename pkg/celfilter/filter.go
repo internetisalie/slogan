@@ -18,6 +18,10 @@ const ErrInvalidFilter refusal = "invalid CEL filter"
 
 const attributeVariable = "attrs"
 
+// costLimit bounds one evaluation, in CEL's runtime cost units. Evaluate stops a rule that
+// goes over it and returns an error, so a costly rule cannot stall its caller.
+const costLimit = 10000
+
 // Filter is a compiled condition safe to evaluate concurrently. Obtain one with Compile.
 type Filter struct{ program cel.Program }
 
@@ -36,7 +40,7 @@ func Compile(expr string) (*Filter, error) {
 	if parsed.OutputType() != cel.BoolType {
 		return nil, fmt.Errorf("compile filter: %w: expression must return bool", ErrInvalidFilter)
 	}
-	program, err := env.Program(parsed)
+	program, err := env.Program(parsed, cel.CostLimit(costLimit))
 	if err != nil {
 		return nil, fmt.Errorf("plan filter: %w: %w", ErrInvalidFilter, err)
 	}
@@ -44,7 +48,8 @@ func Compile(expr string) (*Filter, error) {
 }
 
 // Evaluate reports whether the given attributes match. A nil map has no keys.
-// It returns an error if evaluation fails (for example, on an unguarded missing key).
+// It returns an error if evaluation fails: for example, on an unguarded missing key, or when
+// the expression costs too much to evaluate.
 func (f *Filter) Evaluate(attrs map[string]any) (bool, error) {
 	result, _, err := f.program.Eval(map[string]any{attributeVariable: attrs})
 	if err != nil {
