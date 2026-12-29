@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/samber/mo"
 
@@ -161,22 +162,26 @@ func (h *RemoteProxyHandler) WithGroup(name string) slog.Handler {
 }
 
 func (h *RemoteProxyHandler) leafHandler() slog.Handler {
-	if registeredRemoteHandlerFactory == nil {
+	factory := registeredRemoteHandlerFactory.Load()
+	if factory == nil {
 		return nil
 	}
-	return replayOps(registeredRemoteHandlerFactory(), h.ops)
+	return replayOps((*factory)(), h.ops)
 }
 
 // RemoteHandlerFactory is a factory function that returns the remote slog.Handler.
-// It is called several times per record, so it should return a handler built once.
+// It is called several times per record, and concurrently when several goroutines log, so
+// it should return a handler built once.
 type RemoteHandlerFactory func() slog.Handler
 
-var registeredRemoteHandlerFactory RemoteHandlerFactory
+// registeredRemoteHandlerFactory is nil while no factory is registered.
+var registeredRemoteHandlerFactory atomic.Pointer[RemoteHandlerFactory]
 
 // RegisterRemoteHandlerFactory registers the factory used to create handlers
 // for RemoteProxyHandler instances. This must be called before loggers using
 // RemoteProxyHandler will actually emit logs. It enables decoupled initialization
-// of logging infrastructure.
+// of logging infrastructure. A nil factory unregisters the current one. It is safe to call
+// while other goroutines log.
 //
 // After ConfigureRoot the handler also receives what is logged through slog.Default, the
 // standard log package and package loggers. It must not log through any of them or a
@@ -184,7 +189,11 @@ var registeredRemoteHandlerFactory RemoteHandlerFactory
 // or deadlock. To report its own failures it can use NewLoggerWithOpts(name), which has no
 // remote handler and follows the root destination.
 func RegisterRemoteHandlerFactory(factory RemoteHandlerFactory) {
-	registeredRemoteHandlerFactory = factory
+	if factory == nil {
+		registeredRemoteHandlerFactory.Store(nil)
+		return
+	}
+	registeredRemoteHandlerFactory.Store(&factory)
 }
 
 // NewRemoteHandler creates a new RemoteProxyHandler that defers to a registered

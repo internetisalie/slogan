@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -46,10 +47,11 @@ func TestNewConsoleHandler_InvalidFormat(t *testing.T) {
 }
 
 func TestRegisterRemoteHandlerFactory(t *testing.T) {
+	restoreRootAfterTest(t)
 	called := false
 	RegisterRemoteHandlerFactory(func() slog.Handler {
 		called = true
-		return slog.Default().Handler()
+		return slog.NewTextHandler(io.Discard, nil)
 	})
 
 	h := NewRemoteHandler()
@@ -145,4 +147,25 @@ func TestRemoteProxySiblingsKeepTheirOwnBindings(t *testing.T) {
 	inner.Info("group", "id", 2)
 	assert.Equal(t, `{"level":"INFO","msg":"group","a":1,"b":2,"c":3,"outer":{"id":1}}`+"\n"+
 		`{"level":"INFO","msg":"group","a":1,"b":2,"c":3,"inner":{"id":2}}`+"\n", remote.String())
+}
+
+// The race detector is this test's check.
+func TestRemoteFactoryChangesWhileGoroutinesLog(t *testing.T) {
+	restoreRootAfterTest(t)
+	ConfigureRoot(io.Discard)
+	logger := NewPackageLogger().WithGroup("request").With("id", 1)
+	handler := slog.NewTextHandler(io.Discard, nil)
+	const workers = 4
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	start := make(chan struct{})
+	for range workers {
+		go emitConcurrently(&wg, start, logger)
+	}
+	close(start)
+	for range concurrentEmissions {
+		RegisterRemoteHandlerFactory(func() slog.Handler { return handler })
+		RegisterRemoteHandlerFactory(nil)
+	}
+	wg.Wait()
 }

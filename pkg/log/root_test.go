@@ -20,24 +20,23 @@ import (
 // restoreRootAfterTest puts the root destination back to unconfigured and the slog default
 // logger and the standard log package back to what they were, when the test ends: restoring
 // the slog default does not undo the rerouting of the log package, so its writer, flags and
-// prefix are put back too. It also unregisters the remote handler factory for the test: the
-// one TestRegisterRemoteHandlerFactory leaves behind forwards to the slog default, which
-// recurses once ConfigureRoot has put the remote handler behind that default.
+// prefix are put back too. It also unregisters the remote handler factory for the test, and
+// puts it back when the test ends.
 func restoreRootAfterTest(t *testing.T) {
 	t.Helper()
 
 	t.Setenv("LOG_FORMAT", FormatLogFmt)
 	previous := slog.Default()
 	previousWriter, previousFlags, previousPrefix := stdlog.Writer(), stdlog.Flags(), stdlog.Prefix()
-	previousFactory := registeredRemoteHandlerFactory
-	registeredRemoteHandlerFactory = nil
+	previousFactory := registeredRemoteHandlerFactory.Load()
+	registeredRemoteHandlerFactory.Store(nil)
 	t.Cleanup(func() {
 		rootDest.Store(nil)
 		slog.SetDefault(previous)
 		stdlog.SetOutput(previousWriter)
 		stdlog.SetFlags(previousFlags)
 		stdlog.SetPrefix(previousPrefix)
-		registeredRemoteHandlerFactory = previousFactory
+		registeredRemoteHandlerFactory.Store(previousFactory)
 	})
 }
 
